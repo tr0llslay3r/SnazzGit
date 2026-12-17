@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What is SnazzGit?
 
-A cross-platform Git GUI client built with Tauri 2 (Rust backend) + Svelte 5 (frontend) + Tailwind CSS 4. Uses git2 for all git operations - no shell git commands.
+A cross-platform Git GUI client built with Tauri 2 (Rust backend) + Svelte 5 (frontend) + Tailwind CSS 4. Uses git2 for all git operations - no shell git commands. The only external processes spawned are `gpg` (commit signing, `git/sign.rs`) and terminal/file-manager launchers (`commands/shell.rs`).
+
+`MISSING_FEATURES.md` tracks the tiered feature roadmap.
 
 ## Commands
 
@@ -21,25 +23,28 @@ npm run check          # svelte-check + TypeScript
 
 # Rust only
 cd src-tauri && cargo build
-cd src-tauri && cargo clippy
+cd src-tauri && cargo clippy -- -D warnings   # CI fails on any clippy warning
+
+# Bump version in Cargo.toml, package.json, tauri.conf.json together
+./scripts/bump-version.sh 0.2.0
 ```
+
+CI (`.github/workflows/`): `ci.yml` runs `npm run check` + clippy with `-D warnings`; `test.yml` runs Rust tests via `cargo llvm-cov --lib` and TS tests via `npm run test:coverage`.
 
 ## Testing
 
-Run Rust tests:
 ```bash
-cd src-tauri && cargo test
+cd src-tauri && cargo test                     # all Rust tests
+cd src-tauri && cargo test stash               # Rust tests whose name contains "stash"
+cd src-tauri && cargo test git::diff::tests    # one module's tests
+cd src-tauri && cargo llvm-cov --lib           # with coverage
+
+npm test                                       # all TS tests (vitest, jsdom)
+npx vitest run src/lib/utils/graph.test.ts     # one TS file
+npx vitest run -t "some test name"             # by test name
 ```
 
-Run with coverage:
-```bash
-cd src-tauri && cargo llvm-cov --lib
-```
-
-Run TypeScript tests:
-```bash
-npm test
-```
+TS tests are colocated as `src/**/*.test.ts`; `vitest.config.ts` defines the `$lib` alias. Run `npm run prepare` (svelte-kit sync) first if `.svelte-kit` types are missing.
 
 ### Rust test structure
 
@@ -48,6 +53,12 @@ npm test
 - **`commands/remotes.rs`** and **`commands/clone.rs`** — Not unit-tested (require `AppHandle` for progress events).
 
 When writing new command tests, use the same `init_repo_with_commit()` helper pattern already present in each file.
+
+### Test isolation pitfalls (these have caused CI-only flakes)
+
+- **Process-global state**: `cargo test` runs tests in parallel threads of one process. Never `std::env::set_var` (e.g. `HOME`) in multiple tests — merge such scenarios into one sequential test (see `commands/recent.rs`).
+- **Real OS side effects**: don't call `opener::open` or spawn GUI/terminal processes in tests, and don't assert on what is or isn't installed on the host. Extract the pure logic into a helper and test that.
+- **Racy git**: when a test writes, commits, then rewrites a file, use before/after contents of *different lengths* — same size within one mtime tick can make git report the file unchanged.
 
 ## Architecture
 
@@ -64,9 +75,9 @@ When adding/changing a command: update all three layers. Command names use `snak
 ### Rust Backend (`src-tauri/src/`)
 
 Two-layer separation:
-- **`git/`** — Pure git2 logic, no Tauri dependency. Each file maps to a domain (commit, branch, diff, status, stash, blame, search, remote, graph, rebase, reflog, tag, watcher). Error type in `git/error.rs` uses `thiserror`.
+- **`git/`** — Pure git2 logic, no Tauri dependency. Each file maps to a domain (commit, branch, diff, status, stash, blame, search, remote, graph, rebase, reflog, tag, conflict, config, submodule, credentials, sign, watcher). Error type in `git/error.rs` uses `thiserror`.
 - **`commands/`** — Thin Tauri IPC wrappers that call into `git/`. Every command uses `tokio::task::spawn_blocking` because `git2::Repository` is not `Send`.
-- **`theme.rs`** — User theme persistence at `~/.config/snazzgit/themes/`.
+- **`theme.rs`** / **`recent.rs`** — App-level persistence outside any repo: user themes at `~/.config/snazzgit/themes/`, `recent-repos.json`. Both use `directories::ProjectDirs` config dir, which derives from `HOME` on Linux (why tests override `HOME`, see above).
 
 Key pattern: `git2::Repository` is opened fresh in each `spawn_blocking` closure (the repo path is passed as a String, not stored).
 
@@ -98,4 +109,4 @@ Uses `adapter-static` with `fallback: 'index.html'`, SSR disabled. This is a sin
 - All Tauri commands are async and return `Result<T, String>` on the command layer
 - Theme colors are CSS custom properties (`--color-*`), defined in `src/lib/themes/*.ts`
 - The staging area is always visible in the bottom pane when no commit is selected (no toggle button)
-- Keyboard shortcuts: Ctrl+K (search), Ctrl+B (branch), Ctrl+D (compare), Ctrl+G (stash), Ctrl+Shift+S (stage all), Ctrl+Shift+U (unstage all), Escape (close/deselect)
+- Keyboard shortcuts: Ctrl+K (search), Ctrl+B (branch), Ctrl+D (compare), Ctrl+G (stash), Ctrl+Shift+S (stage all), Ctrl+Shift+U (unstage all), Ctrl+Enter (commit, in message box), Ctrl+A (select all unstaged), Escape (close/deselect)
