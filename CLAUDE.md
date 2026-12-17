@@ -27,6 +27,9 @@ cd src-tauri && cargo clippy -- -D warnings   # CI fails on any clippy warning
 
 # Bump version in Cargo.toml, package.json, tauri.conf.json together
 ./scripts/bump-version.sh 0.2.0
+
+# Generate a multi-branch demo repo (for manual testing and README screenshots)
+./scripts/make-demo-repo.sh            # creates ../snazzgit-demo-repo
 ```
 
 CI (`.github/workflows/`): `ci.yml` runs `npm run check` + clippy with `-D warnings`; `test.yml` runs Rust tests via `cargo llvm-cov --lib` and TS tests via `npm run test:coverage`.
