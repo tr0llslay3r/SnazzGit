@@ -15,6 +15,7 @@ import {
   commits,
   graphRows,
   workingStatus,
+  statusVersion,
   stashEntries,
   isLoading,
   repoError,
@@ -141,6 +142,23 @@ describe('refreshStatus', () => {
 
     expect(tauri.getStatus).toHaveBeenCalledWith('/test/repo');
     expect(get(workingStatus)).toEqual(status);
+  });
+
+  it('bumps statusVersion on every refresh, even if the status is unchanged', async () => {
+    repoInfo.set(makeRepoInfo());
+    vi.mocked(tauri.getStatus).mockResolvedValue(makeStatus());
+    const before = get(statusVersion);
+
+    await refreshStatus();
+    await refreshStatus();
+
+    expect(get(statusVersion)).toBe(before + 2);
+  });
+
+  it('does not bump statusVersion when no repo is open', async () => {
+    const before = get(statusVersion);
+    await refreshStatus();
+    expect(get(statusVersion)).toBe(before);
   });
 });
 

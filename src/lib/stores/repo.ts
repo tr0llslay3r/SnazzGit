@@ -9,6 +9,12 @@ export const repoInfo = writable<RepoInfo | null>(null);
 export const commits = writable<CommitInfo[]>([]);
 export const graphRows = writable<GraphRow[]>([]);
 export const workingStatus = writable<WorkingTreeStatus | null>(null);
+/**
+ * Bumped after every refreshStatus(). Views that show file contents (e.g. the
+ * diff) watch this primitive instead of the workingStatus object, so they can
+ * reload on external changes without re-running effects on every new object.
+ */
+export const statusVersion = writable(0);
 export const stashEntries = writable<StashEntry[]>([]);
 export const submodules = writable<SubmoduleInfo[]>([]);
 export const isLoading = writable(false);
@@ -33,6 +39,7 @@ export async function refreshStatus() {
   const repo = get(repoInfo);
   if (!repo) return;
   workingStatus.set(await tauri.getStatus(repo.path));
+  statusVersion.update((v) => v + 1);
   await refreshInteractiveRebaseStatus();
 }
 
