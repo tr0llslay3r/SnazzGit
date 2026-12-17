@@ -152,6 +152,28 @@ export const unstageHunk = (
   lines: string[],
 ) => invoke<void>('unstage_hunk', { path, filePath, oldStart, oldLines, newStart, newLines, header, lines });
 
+export const stageLines = (
+  path: string,
+  filePath: string,
+  oldStart: number,
+  oldLines: number,
+  newStart: number,
+  newLines: number,
+  lines: string[],
+  selected: number[],
+) => invoke<void>('stage_lines', { path, filePath, oldStart, oldLines, newStart, newLines, lines, selected });
+
+export const unstageLines = (
+  path: string,
+  filePath: string,
+  oldStart: number,
+  oldLines: number,
+  newStart: number,
+  newLines: number,
+  lines: string[],
+  selected: number[],
+) => invoke<void>('unstage_lines', { path, filePath, oldStart, oldLines, newStart, newLines, lines, selected });
+
 export const addToGitignore = (path: string, pattern: string) =>
   invoke<void>('add_to_gitignore', { path, pattern });
 

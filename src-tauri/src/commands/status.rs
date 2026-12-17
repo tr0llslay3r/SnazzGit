@@ -80,6 +80,48 @@ pub async fn stage_hunk(
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
+pub async fn stage_lines(
+    path: String,
+    file_path: String,
+    old_start: u32,
+    old_lines: u32,
+    new_start: u32,
+    new_lines: u32,
+    lines: Vec<String>,
+    selected: Vec<usize>,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let hunk = HunkApplyParams { old_start, old_lines, new_start, new_lines, lines };
+        status::stage_lines(&path, &file_path, &hunk, &selected)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn unstage_lines(
+    path: String,
+    file_path: String,
+    old_start: u32,
+    old_lines: u32,
+    new_start: u32,
+    new_lines: u32,
+    lines: Vec<String>,
+    selected: Vec<usize>,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let hunk = HunkApplyParams { old_start, old_lines, new_start, new_lines, lines };
+        status::unstage_lines(&path, &file_path, &hunk, &selected)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn unstage_hunk(
     path: String,
     file_path: String,
@@ -262,6 +304,53 @@ mod tests {
 
         let s = get_status(path).await.unwrap();
         assert!(s.staged.iter().any(|f| f.path == "file.txt"));
+    }
+
+    fn two_change_lines() -> Vec<String> {
+        vec![" a\n".into(), "-b\n".into(), "+BB\n".into(), " c\n".into(), "-d\n".into(), "+DD\n".into()]
+    }
+
+    #[tokio::test]
+    async fn test_stage_lines_command() {
+        let (_dir, path) = init_repo_with_commit();
+        commit_file(&path, "file.txt", "a\nb\nc\nd\n");
+        write_file(&path, "file.txt", "a\nBB\nc\nDD\n");
+
+        stage_lines(path.clone(), "file.txt".into(), 1, 4, 1, 4, two_change_lines(), vec![1, 2])
+            .await
+            .unwrap();
+
+        let s = get_status(path).await.unwrap();
+        assert!(s.staged.iter().any(|f| f.path == "file.txt"));
+        assert!(s.unstaged.iter().any(|f| f.path == "file.txt"));
+    }
+
+    #[tokio::test]
+    async fn test_unstage_lines_command() {
+        let (_dir, path) = init_repo_with_commit();
+        commit_file(&path, "file.txt", "a\nb\nc\nd\n");
+        write_file(&path, "file.txt", "a\nBB\nc\nDD\n");
+        stage_file(path.clone(), "file.txt".into()).await.unwrap();
+
+        unstage_lines(path.clone(), "file.txt".into(), 1, 4, 1, 4, two_change_lines(), vec![4, 5])
+            .await
+            .unwrap();
+
+        let s = get_status(path).await.unwrap();
+        assert!(s.staged.iter().any(|f| f.path == "file.txt"));
+        assert!(s.unstaged.iter().any(|f| f.path == "file.txt"));
+    }
+
+    #[tokio::test]
+    async fn test_stage_lines_command_empty_selection_errors() {
+        let (_dir, path) = init_repo_with_commit();
+        commit_file(&path, "file.txt", "a\nb\nc\nd\n");
+        write_file(&path, "file.txt", "a\nBB\nc\nDD\n");
+
+        let err = stage_lines(path, "file.txt".into(), 1, 4, 1, 4, two_change_lines(), vec![])
+            .await
+            .unwrap_err();
+        assert!(err.contains("No changed lines selected"));
     }
 
     #[tokio::test]

@@ -6,15 +6,46 @@
     onStage?: () => void;
     onDiscard?: () => void;
     showActions?: boolean;
+    /** Number of lines selected in this hunk for line-level staging. */
+    selectedCount?: number;
+    /** Stage (or, in the staged view, unstage) the selected lines. */
+    onApplyLines?: () => void;
+    onClearSelection?: () => void;
+    staged?: boolean;
   }
 
-  let { hunk, onStage, onDiscard, showActions = false }: Props = $props();
+  let {
+    hunk,
+    onStage,
+    onDiscard,
+    showActions = false,
+    selectedCount = 0,
+    onApplyLines,
+    onClearSelection,
+    staged = false,
+  }: Props = $props();
+
+  let linesLabel = $derived(
+    `${staged ? 'Unstage' : 'Stage'} ${selectedCount} line${selectedCount === 1 ? '' : 's'}`
+  );
 </script>
 
 <div class="hunk-header">
   <span class="hunk-info">{hunk.header}</span>
   {#if showActions}
     <div class="hunk-actions">
+      {#if selectedCount > 0 && onApplyLines}
+        <button
+          class="hunk-btn lines"
+          class:stage={!staged}
+          class:discard={staged}
+          onclick={onApplyLines}
+          title="{staged ? 'Unstage' : 'Stage'} only the selected lines"
+        >{linesLabel}</button>
+        {#if onClearSelection}
+          <button class="hunk-btn" onclick={onClearSelection} title="Clear line selection (Escape)">Clear</button>
+        {/if}
+      {/if}
       {#if onStage}
         <button class="hunk-btn stage" onclick={onStage} title="Stage hunk">Stage</button>
       {/if}
@@ -50,6 +81,10 @@
     cursor: pointer;
     background: var(--bg-surface);
     color: var(--text-secondary);
+  }
+  .hunk-btn.lines {
+    border-color: var(--accent);
+    color: var(--text-primary);
   }
   .hunk-btn:hover {
     color: var(--text-primary);

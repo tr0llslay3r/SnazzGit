@@ -6,9 +6,20 @@
   interface Props {
     line: DiffLine;
     wordSegments?: WordDiffSegment[];
+    /** Line can be picked for line-level staging (gutter becomes clickable). */
+    selectable?: boolean;
+    selected?: boolean;
+    onSelect?: (shift: boolean) => void;
   }
 
-  let { line, wordSegments }: Props = $props();
+  let { line, wordSegments, selectable = false, selected = false, onSelect }: Props = $props();
+
+  function onGutterKey(e: KeyboardEvent) {
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      onSelect?.(e.shiftKey);
+    }
+  }
 
   let bgClass = $derived(
     line.line_type === 'Addition' ? 'line-added' :
@@ -41,10 +52,29 @@
   );
 </script>
 
-<div class="diff-line {bgClass}">
-  <span class="line-no old">{line.old_lineno ?? ''}</span>
-  <span class="line-no new">{line.new_lineno ?? ''}</span>
-  <span class="line-prefix">{prefix}</span>
+<div class="diff-line {bgClass}" class:selected>
+  {#if selectable}
+    <span
+      class="gutter selectable"
+      role="checkbox"
+      aria-checked={selected}
+      aria-label="Select line for staging"
+      tabindex="0"
+      title="Click to select this line, Shift+click to select a range"
+      onclick={(e) => onSelect?.(e.shiftKey)}
+      onkeydown={onGutterKey}
+    >
+      <span class="line-no old">{line.old_lineno ?? ''}</span>
+      <span class="line-no new">{line.new_lineno ?? ''}</span>
+      <span class="line-prefix">{prefix}</span>
+    </span>
+  {:else}
+    <span class="gutter">
+      <span class="line-no old">{line.old_lineno ?? ''}</span>
+      <span class="line-no new">{line.new_lineno ?? ''}</span>
+      <span class="line-prefix">{prefix}</span>
+    </span>
+  {/if}
   {#if wordHighlighted}
     <span class="line-content">{@html wordHighlighted}</span>
   {:else}
@@ -70,6 +100,28 @@
   }
   .line-context {
     color: var(--text-primary);
+  }
+  .gutter {
+    display: flex;
+    flex-shrink: 0;
+    border-left: 3px solid transparent;
+  }
+  .gutter.selectable {
+    cursor: pointer;
+  }
+  .gutter.selectable:hover {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+  .gutter.selectable:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .diff-line.selected .gutter {
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .diff-line.selected {
+    box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--accent) 8%, transparent);
   }
   .line-no {
     width: 45px;
