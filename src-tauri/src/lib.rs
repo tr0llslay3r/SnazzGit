@@ -82,6 +82,8 @@ pub fn run() {
             status::delete_file,
             status::stage_hunk,
             status::unstage_hunk,
+            status::stage_lines,
+            status::unstage_lines,
             status::add_to_gitignore,
             // Stash
             stash::stash_list,

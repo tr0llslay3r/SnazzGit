@@ -6,6 +6,7 @@
   import { repoInfo, workingStatus, refreshStatus } from '$lib/stores/repo';
   import * as tauri from '$lib/utils/tauri';
   import { computeWordDiff, type WordDiffSegment } from '$lib/utils/worddiff';
+  import { clickLine, type LineSelection } from '$lib/utils/lineselection';
   import type { DiffFile, DiffHunk, DiffLine } from '$lib/types';
 
   interface Props {
@@ -19,6 +20,7 @@
   let loadError = $state<string | null>(null);
   let oldImageSrc = $state<string | null>(null);
   let newImageSrc = $state<string | null>(null);
+  let lineSelection = $state<LineSelection | null>(null);
 
   let requestId = 0;
 
@@ -55,6 +57,7 @@
       if (id !== requestId) return;
       activeDiff = result;
       loadError = null;
+      lineSelection = null;
     } catch (err) {
       if (id === requestId) {
         activeDiff = null;
@@ -97,6 +100,7 @@
     const rp = repoPath;
     const staged = $selectedFileStaged;
     const conflicted = isConflicted;
+    lineSelection = null;
 
     if (conflicted) {
       activeDiff = null;
@@ -190,6 +194,39 @@
     return map;
   }
 
+  async function onApplyLines(hunk: DiffHunk, hunkIdx: number) {
+    if (!$repoInfo || !$selectedFile) return;
+    if (!lineSelection || lineSelection.hunk !== hunkIdx) return;
+    const staged = $selectedFileStaged;
+    const apply = staged ? tauri.unstageLines : tauri.stageLines;
+    try {
+      await apply(
+        $repoInfo.path,
+        $selectedFile,
+        hunk.old_start,
+        hunk.old_lines,
+        hunk.new_start,
+        hunk.new_lines,
+        hunkLines(hunk),
+        lineSelection.lines,
+      );
+      lineSelection = null;
+      await refreshStatus();
+      const id = ++requestId;
+      fetchDiff($repoInfo.path, $selectedFile, staged, id);
+    } catch (err) {
+      addToast(`${staged ? 'Unstage' : 'Stage'} lines failed: ${err}`, 'error');
+    }
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !lineSelection) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+    lineSelection = null;
+    e.stopImmediatePropagation();
+  }
+
   async function onUnstageHunk(hunk: DiffHunk) {
     if (!$repoInfo || !$selectedFile) return;
     try {
@@ -212,6 +249,8 @@
   }
 </script>
 
+<svelte:window onkeydowncapture={showHunkActions ? onWindowKeydown : undefined} />
+
 <div class="diff-view">
   {#if isConflicted && $selectedFile}
     <ConflictView filePath={$selectedFile} />
@@ -232,16 +271,27 @@
       </div>
     </div>
     <div class="diff-content">
-      {#each activeDiff.hunks as hunk}
+      {#each activeDiff.hunks as hunk, hunkIdx}
         {@const wordSegments = getWordSegments(hunk)}
+        {@const hunkSel = lineSelection?.hunk === hunkIdx ? lineSelection.lines : []}
         <HunkHeader
           {hunk}
           showActions={showHunkActions}
+          staged={$selectedFileStaged}
+          selectedCount={hunkSel.length}
+          onApplyLines={() => onApplyLines(hunk, hunkIdx)}
+          onClearSelection={() => (lineSelection = null)}
           onStage={$selectedFileStaged ? undefined : () => onStageHunk(hunk)}
           onDiscard={$selectedFileStaged ? () => onUnstageHunk(hunk) : undefined}
         />
         {#each hunk.lines as line, idx}
-          <DiffLineComponent {line} wordSegments={wordSegments.get(idx)} />
+          <DiffLineComponent
+            {line}
+            wordSegments={wordSegments.get(idx)}
+            selectable={showHunkActions && line.line_type !== 'Context'}
+            selected={hunkSel.includes(idx)}
+            onSelect={(shift) => (lineSelection = clickLine(lineSelection, hunk, hunkIdx, idx, shift))}
+          />
         {/each}
       {/each}
     </div>

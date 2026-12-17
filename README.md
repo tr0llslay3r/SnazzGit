@@ -9,7 +9,7 @@ A snazzy, cross-platform Git GUI client built with [Tauri 2](https://tauri.app),
 ## Features
 
 - **Commit History & Graph** -- visual branch/merge graph with virtual-scrolled commit list
-- **Staging Area** -- stage, unstage, and discard changes with hunk-level staging and resizable split panels
+- **Staging Area** -- stage, unstage, and discard changes by file, hunk, or individual line (click line numbers, Shift+click for a range), with resizable split panels
 - **Diff Viewer** -- syntax-highlighted unified diffs with word-level inline highlighting and image diff support
 - **Branch Management** -- create, checkout, rename, delete, merge, rebase branches
 - **Cherry-Pick** -- apply individual commits onto the current branch

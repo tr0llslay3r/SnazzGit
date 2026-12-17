@@ -22,6 +22,8 @@ import {
   stashSave,
   fetchRemote,
   stageHunk,
+  stageLines,
+  unstageLines,
   computeGraph,
   createCommit,
   stashList,
@@ -283,6 +285,36 @@ describe('many-param commands', () => {
       newLines: 4,
       header: '@@ -10,3 +10,4 @@',
       lines,
+    });
+  });
+
+  it('stageLines passes hunk and selected line indices', async () => {
+    const lines = [' a', '-b', '+BB'];
+    await stageLines('/repo', 'file.ts', 1, 2, 1, 2, lines, [1, 2]);
+    expect(invoke).toHaveBeenCalledWith('stage_lines', {
+      path: '/repo',
+      filePath: 'file.ts',
+      oldStart: 1,
+      oldLines: 2,
+      newStart: 1,
+      newLines: 2,
+      lines,
+      selected: [1, 2],
+    });
+  });
+
+  it('unstageLines passes hunk and selected line indices', async () => {
+    const lines = [' a', '-b', '+BB'];
+    await unstageLines('/repo', 'file.ts', 1, 2, 1, 2, lines, [2]);
+    expect(invoke).toHaveBeenCalledWith('unstage_lines', {
+      path: '/repo',
+      filePath: 'file.ts',
+      oldStart: 1,
+      oldLines: 2,
+      newStart: 1,
+      newLines: 2,
+      lines,
+      selected: [2],
     });
   });
 });
