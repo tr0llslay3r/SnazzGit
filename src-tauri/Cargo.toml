@@ -1,6 +1,6 @@
 [package]
 name = "snazzgit"
-version = "0.1.0"
+version = "0.4.0"
 description = "A snazzy cross-platform Git GUI client"
 authors = ["you"]
 license = "MIT"
