@@ -1,4 +1,4 @@
-use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -33,22 +33,9 @@ impl RepoWatcher {
             loop {
                 match rx.recv_timeout(Duration::from_millis(200)) {
                     Ok(event) => {
-                        // Skip .git internal changes that aren't relevant
-                        let dominated_by_git_noise = event.paths.iter().all(|p| {
-                            let p_str = p.to_string_lossy();
-                            // Allow .git/refs, HEAD, index changes (branch/commit/stage ops)
-                            if p_str.contains(".git/refs")
-                                || p_str.contains(".git/HEAD")
-                                || p_str.contains(".git/index")
-                            {
-                                return false; // not noise — allow these
-                            }
-                            p_str.contains(".git/") || p_str.contains(".git\\")
-                        });
-                        if dominated_by_git_noise {
-                            continue;
+                        if is_relevant(&event) {
+                            pending = true;
                         }
-                        pending = true;
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {
                         // Drain phase: if we have a pending change and enough time
@@ -72,5 +59,62 @@ impl RepoWatcher {
         });
 
         Ok(RepoWatcher { _watcher: watcher })
+    }
+}
+
+/// Whether a file system event should trigger a status refresh.
+///
+/// Access events (a file merely opened or read) are ignored: the app itself
+/// reads `.git/index` and work-tree files on every status refresh and diff, so
+/// reacting to them makes refreshes trigger themselves in a loop.
+/// Changes inside `.git/` are ignored too, except refs, HEAD and the index
+/// (branch, commit and staging operations).
+fn is_relevant(event: &Event) -> bool {
+    if matches!(event.kind, EventKind::Access(_)) {
+        return false;
+    }
+    event.paths.iter().any(|p| {
+        let p_str = p.to_string_lossy();
+        if p_str.contains(".git/refs") || p_str.contains(".git/HEAD") || p_str.contains(".git/index") {
+            return true;
+        }
+        !(p_str.contains(".git/") || p_str.contains(".git\\"))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{AccessKind, AccessMode, CreateKind, DataChange, ModifyKind};
+    use std::path::PathBuf;
+
+    fn ev(kind: EventKind, path: &str) -> Event {
+        Event::new(kind).add_path(PathBuf::from(path))
+    }
+
+    #[test]
+    fn test_access_events_are_ignored() {
+        let open = EventKind::Access(AccessKind::Open(AccessMode::Any));
+        assert!(!is_relevant(&ev(open, "/repo/src/main.rs")));
+        assert!(!is_relevant(&ev(open, "/repo/.git/index")));
+        let close = EventKind::Access(AccessKind::Close(AccessMode::Write));
+        assert!(!is_relevant(&ev(close, "/repo/src/main.rs")));
+    }
+
+    #[test]
+    fn test_worktree_changes_are_relevant() {
+        let modify = EventKind::Modify(ModifyKind::Data(DataChange::Any));
+        assert!(is_relevant(&ev(modify, "/repo/src/main.rs")));
+        assert!(is_relevant(&ev(EventKind::Create(CreateKind::File), "/repo/new.txt")));
+    }
+
+    #[test]
+    fn test_git_internals_filtered_except_refs_head_index() {
+        let modify = EventKind::Modify(ModifyKind::Any);
+        assert!(!is_relevant(&ev(modify, "/repo/.git/objects/ab/cdef")));
+        assert!(!is_relevant(&ev(modify, "/repo/.git/logs/HEAD")));
+        assert!(is_relevant(&ev(modify, "/repo/.git/index")));
+        assert!(is_relevant(&ev(modify, "/repo/.git/HEAD")));
+        assert!(is_relevant(&ev(modify, "/repo/.git/refs/heads/main")));
     }
 }

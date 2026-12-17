@@ -3,10 +3,13 @@
   import HunkHeader from './HunkHeader.svelte';
   import ConflictView from './ConflictView.svelte';
   import { diffMode, selectedFile, selectedFileStaged, addToast } from '$lib/stores/ui';
-  import { repoInfo, workingStatus, refreshStatus } from '$lib/stores/repo';
+  import { repoInfo, workingStatus, refreshStatus, statusVersion } from '$lib/stores/repo';
+  import { get } from 'svelte/store';
+  import { untrack } from 'svelte';
   import * as tauri from '$lib/utils/tauri';
   import { computeWordDiff, type WordDiffSegment } from '$lib/utils/worddiff';
   import { clickLine, type LineSelection } from '$lib/utils/lineselection';
+  import { followSelectedFile } from '$lib/utils/followfile';
   import type { DiffFile, DiffHunk, DiffLine } from '$lib/types';
 
   interface Props {
@@ -51,10 +54,23 @@
         false)
   );
 
-  async function fetchDiff(repoPath: string, filePath: string, staged: boolean, id: number) {
+  /**
+   * With `keepIfUnchanged`, an identical result leaves the current diff (and any
+   * line selection) alone: used for background reloads after status changes.
+   */
+  async function fetchDiff(
+    repoPath: string,
+    filePath: string,
+    staged: boolean,
+    id: number,
+    keepIfUnchanged = false,
+  ) {
     try {
       const result = await tauri.getWorkingDiff(repoPath, filePath, staged);
       if (id !== requestId) return;
+      if (keepIfUnchanged && !loadError && JSON.stringify(result) === JSON.stringify(activeDiff)) {
+        return;
+      }
       activeDiff = result;
       loadError = null;
       lineSelection = null;
@@ -128,6 +144,42 @@
     }
   });
 
+  // Reload the open diff when the working tree status is refreshed (file
+  // watcher, staging actions), so it never shows changes that are gone.
+  // Only the statusVersion number is tracked; everything else is read untracked.
+  let seenStatusVersion = get(statusVersion);
+  $effect(() => {
+    const v = $statusVersion;
+    if (v === seenStatusVersion) return;
+    seenStatusVersion = v;
+    untrack(() => {
+      const filePath = $selectedFile;
+      const rp = repoPath;
+      if (file || !filePath || !rp || isConflicted) return;
+      const staged = $selectedFileStaged;
+      const status = $workingStatus;
+      if (status) {
+        // The file may have left the list being viewed (staged/unstaged from
+        // outside, or its last hunk staged here): follow it, or close the diff.
+        const next = followSelectedFile(status, filePath, staged);
+        if (!next) {
+          $selectedFile = null;
+          return;
+        }
+        if (next.staged !== staged) {
+          $selectedFileStaged = next.staged; // the main effect reloads the diff
+          return;
+        }
+      }
+      if (isImageFile(filePath)) {
+        loadImageDiff(rp, filePath);
+        return;
+      }
+      const id = ++requestId;
+      fetchDiff(rp, filePath, staged, id, true);
+    });
+  });
+
   function hunkLines(hunk: DiffHunk): string[] {
     return hunk.lines.map((l) => {
       const prefix =
@@ -149,10 +201,7 @@
         hunk.header,
         hunkLines(hunk),
       );
-      await refreshStatus();
-      // Re-fetch diff
-      const id = ++requestId;
-      fetchDiff($repoInfo.path, $selectedFile, $selectedFileStaged, id);
+      await refreshStatus(); // reloads the diff via statusVersion
     } catch (err) {
       addToast(`Stage hunk failed: ${err}`, 'error');
     }
@@ -211,9 +260,7 @@
         lineSelection.lines,
       );
       lineSelection = null;
-      await refreshStatus();
-      const id = ++requestId;
-      fetchDiff($repoInfo.path, $selectedFile, staged, id);
+      await refreshStatus(); // reloads the diff via statusVersion
     } catch (err) {
       addToast(`${staged ? 'Unstage' : 'Stage'} lines failed: ${err}`, 'error');
     }
@@ -240,9 +287,7 @@
         hunk.header,
         hunkLines(hunk),
       );
-      await refreshStatus();
-      const id = ++requestId;
-      fetchDiff($repoInfo.path, $selectedFile, $selectedFileStaged, id);
+      await refreshStatus(); // reloads the diff via statusVersion
     } catch (err) {
       addToast(`Unstage hunk failed: ${err}`, 'error');
     }
